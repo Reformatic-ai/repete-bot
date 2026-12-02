@@ -1316,11 +1316,26 @@
       "key": "§84",
       "heading": "## §84 — s81a's TRAILING STOP ON THE BOT THAT RUNS (tsmom off, judge simulated): DIRECTIONALLY BETTER AGAIN, STILL NOT DISTINGUISHABLE FROM NOISE (DIAGNOSTIC, K stays closed at 16, pre-registered 2026-11-04)",
       "start_line": 7857,
-      "body_sha256": "6535a36b48a6fcb615442319d939bd949bef0a2141a331f7c6e8e76909792573",
+      "body_sha256": "ba5370f35cc3671031edef45c04aae19d4b75602df71d16c69b000d772ecdebb",
       "subheadings": [],
       "specs": [
         "s84a"
       ],
+      "spec_source": "id+header+trailer"
+    },
+    {
+      "key": "§85",
+      "heading": "## §85 CANDIDATES (not registered) — five ideas from the 2026-11-29 team call, PARKED",
+      "start_line": 7923,
+      "body_sha256": "d901cd6717873473e8d6495453ceef8b3278ab93956e15fa575c315d200433db",
+      "subheadings": [
+        "### §85a — a separate news council per source (call idea 1)",
+        "### §85b — an emotion/sentiment scorer and a contrarian \"jester\" (call ideas 2 and 3)",
+        "### §85c — X-account mention trigger with a per-account win rate (call idea 4)",
+        "### §85d — a fundamentals-weighted (\"70% fundamentals\") screen and a \"blue chip\" bot (call ideas 6 and 7)",
+        "### §85e — liquidity floor from the proposed screen (call idea 5)"
+      ],
+      "specs": [],
       "spec_source": "id+header+trailer"
     }
   ]
