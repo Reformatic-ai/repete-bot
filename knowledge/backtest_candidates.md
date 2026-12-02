@@ -7917,3 +7917,113 @@ licenses no config change; neither arm is applied, and the owner decides.
 Trial count through §84: 246 arm runs (244 + 2). K is closed at 16.
 
 <!-- recall: section=§84 specs=s84a -->
+
+---
+
+## §85 CANDIDATES (not registered) — five ideas from the 2026-11-29 team call, PARKED
+
+**2026-12-02.** Nothing here was registered, no K was spent, no gate ran.
+This section has the same shape as §52 and §74. Source review:
+`knowledge/source-review-2026-11-29-team-ideas.md`. **EDGE is retired on every
+venue (§77)**, so every test below is written as a DIAGNOSTIC measurement. Any
+"beats the S&P" reading of it would need the owner to reopen EDGE first, with a
+pre-registration that argues why.
+
+Four of the five belong to **repete3**, not here. They are parked in this file
+because this is where the intake process keeps parked ideas. A test of any of
+them would be written as a repete3 P-spec. In this repo the LLM can only veto or
+downsize (invariant #2), so none of them could add a trade here.
+
+### §85a — a separate news council per source (call idea 1)
+
+- **Claim.** One analyst per news source (Alpaca, yfinance, Reddit, and later
+  others) reaches better buy decisions than one merged news analyst.
+- **Cost to test.** Forward only: no bot holds point-in-time news (divergence
+  #14). In repete3, run the per-source council in **shadow** next to the current
+  news analyst on the same names, and record both outputs. Neither changes the
+  decision until scored. Score: the portfolio manager's decision with each input,
+  against the realised 5- and 20-day return vs SPY. ~2–3 extra Qwen calls per
+  name, $0 in data.
+- **What must be true first.** A repete3 P-spec written and frozen before the
+  shadow starts; the host's GPU budget has room for the extra calls.
+- **Honest prior.** Low. Three sources that mostly re-report the same wire
+  stories are fewer independent views than they look (§49's breadth point,
+  applied to inputs).
+
+### §85b — an emotion/sentiment scorer and a contrarian "jester" (call ideas 2 and 3)
+
+- **Claim.** A voice that names fear, hype and anger in the news flow, plus a
+  deliberately contrarian voice the manager must answer, cuts bad entries.
+- **Cost to test.** As §85a: shadow stage in repete3, scored on the entries it
+  would have argued against (a veto-style counterfactual, embargoed like
+  `src/counterfactual.py`). ~2 extra Qwen calls per name, $0 in data. "Trained
+  on emotional triggers" means a prompt, not a fine-tune: there is no labelled
+  data to train on.
+- **What must be true first.** repete3 keeps its rule that a model judgement is
+  never presented as a measurement (`repete3/tools/news.py:55-64`). The scorer's
+  output is an opinion fed to the debate, never a number fed to a rail.
+- **Honest prior.** Low to moderate as a *subtractor* of trades, near zero as a
+  source of new ones. repete's own judge already argues bull and bear in one call
+  (2026-07-21), and the judge's value has never been shown (§75, §79, #25).
+
+### §85c — X-account mention trigger with a per-account win rate (call idea 4)
+
+- **Claim.** Stocks named by a fixed list of popular X accounts outperform SPY
+  over the following 1–20 trading days, and an account's past hit rate predicts
+  its next call.
+- **Cost to test.** A DIAGNOSTIC event study, **not** a trading change. Freeze
+  the account list first. Capture every post **as it appears** (a backfill of
+  today's timelines omits deleted calls, the survivorship of §51 applied to
+  posts). Score each cashtag mention against SPY with Alpaca bars. X API at
+  $0.005 per post read: 20 accounts × ~20 posts/day ≈ $60/month, 50 × ~30 ≈
+  $225/month (docs.x.com pricing, read 2026-12-02; cap 3M reads/month). It needs
+  ~3 months to reach enough mentions per account to say anything.
+- **What must be true first.** The owner pays for X reads; the list and the scoring
+  horizon are written down before capture starts; the pump-and-dump check is
+  deterministic (price, float, dollar volume), not a model opinion.
+- **Honest prior.** Low. A popular account is selected on its past calls, so its
+  measured win rate starts inflated. Public touts are also the crowd the
+  event-news research (`market_kb/research/event_news_driven.md`) shows losing
+  the first minutes to faster traders.
+
+### §85d — a fundamentals-weighted ("70% fundamentals") screen and a "blue chip" bot (call ideas 6 and 7)
+
+- **Claim.** A long-only bot that holds only names passing a fundamentals screen
+  (the bullish screen proposed on the call) and weights fundamentals ~70% earns a steadier return
+  than SPY.
+- **Cost to test.** Blocked on data, exactly as §46 and §74: a point-in-time
+  fundamentals source that passes `scripts/probe_fmp_lookahead.py` (FMP Starter
+  was ~$29/month in the Feb 2026 note, unverified today; Finviz Elite at
+  $24.96–$39.50/month exports today's values only, which is lookahead if used
+  for history). Forward-only alternative: a sixth Alpaca paper account (free)
+  that logs the screen's output every day and trades it. It is scored with
+  `beats_benchmark_risk_adjusted` vs SPY once it has ≥30 closed trades (the GUIDE
+  §9 bar), which is months.
+- **What must be true first.** The owner decides on a fundamentals source. The
+  screen's rules are frozen before the first trade. The bot is not wired to
+  the 10% goal stated on the call (`src/scorecard.py`: measured, never a target).
+- **Honest prior.** Low, from the record itself: §74's quality tilt is the
+  strongest version of this idea, and its own source said the edge "virtually
+  disappear[s]" once live. §49 says a large-cap bot would mostly add the same
+  factor the fleet already holds.
+
+### §85e — liquidity floor from the proposed screen (call idea 5)
+
+- **Claim.** Restricting entries to names with average volume > 1M shares avoids
+  high-volatility names, and that improves results.
+- **Cost to test.** Nothing to test in repete3: it already enforces a 20-day
+  mean dollar volume ≥ $20M and price ≥ $5 (`repete3/config.py:153-154`). In
+  repete, §23 already tested volume as a trade-quality filter and REJECTED it.
+  A plain liquidity floor is a guard, not an edge claim, and would be a
+  DIAGNOSTIC replay at most, from Alpaca bars ($0).
+- **What must be true first.** Nothing. Parked only so the question is not
+  re-asked.
+- **Honest prior.** As a guard: sensible and already in place. As an edge: §23.
+
+**Not parked.** The "bearish screen" half of idea 5 implies shorting. repete's
+130/30 configuration failed its gate (§53), and repete3 is long-only. A short
+book is its own decision, not a screen.
+
+Trial count through §84: 246 arm runs. §85 runs no arms; K is closed at 16.
+
+<!-- recall: section=§85 specs= -->
