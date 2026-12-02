@@ -11,6 +11,7 @@ network — callers pass bars in.
 import json
 from collections import OrderedDict
 from datetime import datetime, timedelta, timezone
+import math
 from zoneinfo import ZoneInfo
 
 
@@ -197,13 +198,17 @@ def since_start_vs_spy(equity: list[tuple[str, float]],
     spy = sorted((t, float(b["close"])) for b in spy_bars or []
                  if (t := _close_time(b.get("ts"))) and b.get("close")
                  and (now is None or t <= now))
+    spy = [s for s in spy if math.isfinite(s[1])]
     if not spy:
         return None
     pts = sorted((t, float(e)) for ts, e in equity or []
                  if (t := _dt(ts)) and e is not None and t <= spy[-1][0])
     if len(pts) < 2:
         return None
-    charges = sorted((t, float(f)) for ts, f in fees or [] if (t := _dt(ts)))
+    charges = [(_dt(ts), f) for ts, f in fees or []]
+    if any(t is None for t, _ in charges):
+        return None  # an undatable fee would be skipped and overstate the bot
+    charges = sorted((t, float(f)) for t, f in charges)
     after, cum, i = [], 0.0, 0
     for t, e in pts:
         while i < len(charges) and charges[i][0] <= t:
@@ -217,7 +222,7 @@ def since_start_vs_spy(equity: list[tuple[str, float]],
 
     (t0, e0), (t1, e1) = after[0], after[-1]
     s0, s1 = close_at(t0), close_at(t1)
-    if e0 <= 0 or not s0 or s1 is None:
+    if t1 <= t0 or e0 <= 0 or not s0 or s1 is None:
         return None
     peak, max_dd = e0, 0.0
     for _, e in after:
@@ -225,5 +230,7 @@ def since_start_vs_spy(equity: list[tuple[str, float]],
         if peak > 0:
             max_dd = max(max_dd, (peak - e) / peak * 100)
     bot, spy_pct = (e1 / e0 - 1) * 100, (s1 / s0 - 1) * 100
+    if not all(map(math.isfinite, (bot, spy_pct, max_dd))):
+        return None
     return {"bot_pct": bot, "spy_pct": spy_pct, "excess_pct": bot - spy_pct,
             "max_dd_pct": max_dd, "since": t0, "until": t1}

@@ -108,3 +108,16 @@ def test_missing_inputs_give_none_not_zero():
     gap = [_bar("2026-05-01T00:00:00+00:00", 600.0),
            _bar("2026-06-30T00:00:00+00:00", 606.0)]
     assert scorecard.since_start_vs_spy(EQ, [], gap) is None    # start close >4 days old
+
+
+def test_bad_inputs_give_no_region_instead_of_a_wrong_number():
+    # Review 2026-12-02: a NaN SPY close is skipped, an undatable fee or a
+    # zero-length window gives no region, and nan never reaches the page.
+    eq = [("2026-11-02T20:00:00+00:00", 1000.0), ("2026-11-03T22:00:00+00:00", 1010.0)]
+    bars = [{"ts": "2026-11-02", "close": 600.0}, {"ts": "2026-11-03", "close": float("nan")},
+            {"ts": "2026-11-04", "close": 606.0}]  # the NaN close is nearest the end
+    v = scorecard.since_start_vs_spy(eq, [], bars)
+    assert round(v["bot_pct"], 2) == 1.0 and round(v["spy_pct"], 2) == 1.0
+    assert scorecard.since_start_vs_spy(eq, [(None, 5.0)], bars) is None
+    assert scorecard.since_start_vs_spy([eq[0], eq[0]], [], bars) is None
+    assert scorecard.since_start_vs_spy([eq[0], (eq[1][0], float("nan"))], [], bars) is None
