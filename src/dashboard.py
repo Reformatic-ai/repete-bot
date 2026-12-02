@@ -630,6 +630,18 @@ def _esc(s) -> str:
     return html.escape(str(s if s is not None else ""))
 
 
+def _spy_days_needed(records: list[dict]) -> int:
+    """Daily bars to ask for so SPY reaches back past the first equity snapshot
+    (calendar days since it, plus slack; trading days are always fewer)."""
+    eq = equity_series(records)
+    t0 = _iso_z(eq[0][0]) if eq else None
+    if not t0:
+        return 120
+    days = (datetime.now(timezone.utc)
+            - datetime.fromisoformat(t0.replace("Z", "+00:00"))).days
+    return max(120, days + 10)
+
+
 def equity_series(records: list[dict]) -> list[tuple[str, float]]:
     """(ts, equity) from cycle_complete snapshot events (JSON detail)."""
     out = []
@@ -1090,6 +1102,61 @@ def _first_fee_day(op_dir: str) -> str | None:
     except OSError:
         return None
     return first[:10] if first else None
+
+
+def _fee_points(op_dir: str) -> list[tuple[str, float]]:
+    """(ts, fee) for every readable fee line (lenient, display only)."""
+    out = []
+    try:
+        with open(os.path.join(op_dir, operator_settings.FEES_FILE)) as f:
+            for line in f:
+                try:
+                    r = json.loads(line)
+                    out.append((r["ts"], float(r["fee"])))
+                except (ValueError, KeyError, TypeError):
+                    continue
+    except OSError:
+        pass
+    return out
+
+
+def benchmark_region(v: dict | None, role: str = "benchmark",
+                     currency: str = operator_settings.CURRENCY) -> str:
+    """The bot against holding SPY over the same dates, after trading costs
+    (Peter, 2026-11-29). Its root carries plain numbers (2 decimals, no commas)
+    for the agent console's fleet cards. "" when it cannot be measured, so the
+    console shows its one-line note instead of a wrong number."""
+    if not v:
+        return ""
+    bot, spy = round(v["bot_pct"], 2), round(v["spy_pct"], 2)
+    excess = round(bot - spy, 2)  # so the three numbers on the page add up
+    dd = round(v["max_dd_pct"], 2)
+    since, until = _iso_z(v["since"].isoformat()), _iso_z(v["until"].isoformat())
+
+    def _pct(x):
+        return f"{'+' if x > 0 else ''}{x:.2f}%"
+
+    def _tone(x):
+        return "win" if x > 0 else "loss" if x < 0 else ""
+
+    cells = [
+        (_pct(bot), "this bot, after trading costs", _tone(bot)),
+        (_pct(spy), "holding SPY, same dates", ""),
+        (f"{'+' if excess > 0 else ''}{excess:.2f} pts", "difference", _tone(excess)),
+        (f"{dd:.2f}%", "max drawdown (after costs)", ""),
+    ]
+    return (f'<div class="benchmark" data-bot-return-pct="{bot:.2f}" '
+            f'data-spy-return-pct="{spy:.2f}" data-excess-pct="{excess:.2f}" '
+            f'data-max-drawdown-pct="{dd:.2f}" data-since="{since}" '
+            f'data-until="{until}" data-basis="after_cost" '
+            f'data-role="{_esc(role)}" data-currency="{_esc(currency)}">'
+            f'<section class=cardgroup><h3>Against the S&amp;P 500 '
+            f'<span class=small>({since[:10]} to {until[:10]})</span></h3>'
+            f'<div class=cards>'
+            + "".join(f'<div class="card big {tone}"><div class=v>{val}</div>'
+                      f'<div class=k>{_esc(k)}</div></div>'
+                      for val, k, tone in cells)
+            + '</div></section></div>')
 
 
 def net_pnl_region(gross: float, costs: float, since: str | None,
@@ -1559,7 +1626,7 @@ def render(cfg: dict | None = None, out_path: str | None = None,
     # explicit [] is how qa_render.py renders fixtures offline without a
     # network call, and that has to keep working.
     if spy_bars is None:
-        spy_bars = review.spy_benchmark_bars(cfg, 120)
+        spy_bars = review.spy_benchmark_bars(cfg, _spy_days_needed(records))
 
     try:
         with open(cfg["memory"]["learnings_path"]) as f:
@@ -1794,6 +1861,14 @@ def render(cfg: dict | None = None, out_path: str | None = None,
         total_pl, operator_settings.total(_op_dir),
         _iso_z(records[0].get("ts")) if records else None,
         costs_from=_first_fee_day(_op_dir))
+    # Since-start vs SPY (2026-12-02), beside net_pnl. A caller's bars that stop
+    # short of the first snapshot are topped up here; an explicit [] (offline
+    # fixtures) stays offline.
+    _bench_bars = spy_bars
+    if eq and spy_bars and spy_bars[0].get("ts", "") > eq[0][0]:
+        _bench_bars = review.spy_benchmark_bars(cfg, _spy_days_needed(records))
+    regions["benchmark"] = benchmark_region(scorecard.since_start_vs_spy(
+        eq, _fee_points(_op_dir), _bench_bars, now=now))
     payload = {"generated_at": now.isoformat(), "regions": regions}
     # TWO CLOCKS, deliberately. `generated_at` is when this page was RENDERED
     # and is ~0 by construction; `data_at` is how old what it SHOWS actually
@@ -1853,6 +1928,7 @@ account · rebuilt after every cycle from the append-only ledger
 <div id=rgn-hero>{regions['hero']}</div>
 <div id=rgn-cards>{regions['cards']}</div>
 <div id=rgn-net_pnl>{regions['net_pnl']}</div>
+<div id=rgn-benchmark>{regions['benchmark']}</div>
 <div id=rgn-handoff>{regions['handoff']}</div>
 <h2>💼 Open positions{_mark_age_note(mark_ts, now)}</h2>
 <div id=rgn-positions>{regions['positions']}</div>

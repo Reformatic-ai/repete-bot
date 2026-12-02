@@ -10,6 +10,8 @@ network — callers pass bars in.
 """
 import json
 from collections import OrderedDict
+from datetime import datetime, timedelta, timezone
+from zoneinfo import ZoneInfo
 
 
 def _month(ts: str) -> str:
@@ -149,3 +151,79 @@ def format_lines(card: dict) -> list[str]:
                  f"cumulative bot {s['cum_bot_pct']:+.2f}% vs SPY "
                  f"{s['cum_spy_pct']:+.2f}%")
     return lines
+
+
+def _dt(ts) -> datetime | None:
+    try:
+        t = datetime.fromisoformat(str(ts).replace("Z", "+00:00"))
+    except (ValueError, TypeError):
+        return None
+    return t if t.tzinfo else t.replace(tzinfo=timezone.utc)
+
+
+NEW_YORK = ZoneInfo("America/New_York")
+
+
+def _close_time(ts) -> datetime | None:
+    """A daily bar's close: 16:00 New York on the bar's date (ts[:10], which is
+    the trading day for both Alpaca's midnight-NY stamps and plain dates)."""
+    try:
+        day = datetime.strptime(str(ts)[:10], "%Y-%m-%d")
+    except ValueError:
+        return None
+    return day.replace(hour=16, tzinfo=NEW_YORK).astimezone(timezone.utc)
+
+
+def since_start_vs_spy(equity: list[tuple[str, float]],
+                       fees: list[tuple[str, float]],
+                       spy_bars: list[dict],
+                       now: datetime | None = None,
+                       max_gap_days: int = 4) -> dict | None:
+    """The bot since its first equity point against holding SPY over the SAME
+    window, after the operator's simulated costs (Peter, 2026-11-29).
+
+    Same rule as the console's trading_export.versus(), so both agree: each SPY
+    close sits at 16:00 New York on its day; a bar whose close is after `now`
+    is still forming and is dropped. The window runs from the first equity
+    point to the last one at or before SPY's last close, so a Friday close is
+    never set against Monday's equity. Each end takes the SPY close nearest in
+    time, within `max_gap_days`. Equity at each point is broker equity minus
+    every fee charged at or before it.
+
+    Returns {bot_pct, spy_pct, excess_pct, max_dd_pct, since, until} unrounded,
+    or None when anything is missing. Measured and published only: nothing in
+    sizing or signals may read it.
+    """
+    spy = sorted((t, float(b["close"])) for b in spy_bars or []
+                 if (t := _close_time(b.get("ts"))) and b.get("close")
+                 and (now is None or t <= now))
+    if not spy:
+        return None
+    pts = sorted((t, float(e)) for ts, e in equity or []
+                 if (t := _dt(ts)) and e is not None and t <= spy[-1][0])
+    if len(pts) < 2:
+        return None
+    charges = sorted((t, float(f)) for ts, f in fees or [] if (t := _dt(ts)))
+    after, cum, i = [], 0.0, 0
+    for t, e in pts:
+        while i < len(charges) and charges[i][0] <= t:
+            cum += charges[i][1]
+            i += 1
+        after.append((t, e - cum))
+
+    def close_at(t):
+        best = min(spy, key=lambda s: abs(s[0] - t))
+        return best[1] if abs(best[0] - t) <= timedelta(days=max_gap_days) else None
+
+    (t0, e0), (t1, e1) = after[0], after[-1]
+    s0, s1 = close_at(t0), close_at(t1)
+    if e0 <= 0 or not s0 or s1 is None:
+        return None
+    peak, max_dd = e0, 0.0
+    for _, e in after:
+        peak = max(peak, e)
+        if peak > 0:
+            max_dd = max(max_dd, (peak - e) / peak * 100)
+    bot, spy_pct = (e1 / e0 - 1) * 100, (s1 / s0 - 1) * 100
+    return {"bot_pct": bot, "spy_pct": spy_pct, "excess_pct": bot - spy_pct,
+            "max_dd_pct": max_dd, "since": t0, "until": t1}

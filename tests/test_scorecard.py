@@ -62,3 +62,49 @@ def test_format_lines_states_the_goal_honestly():
     text = "\n".join(scorecard.format_lines(card))
     assert "measured every month, promised never" in text
     assert "beaten 1/2 months" in text
+
+
+# ---------------------------------------------- since start vs SPY (2026-12-02)
+
+EQ = [("2026-06-01T20:00:00+00:00", 100_000.0),
+      ("2026-06-15T20:00:00+00:00", 99_000.0),
+      ("2026-06-30T20:00:00+00:00", 102_000.0)]
+
+
+def test_since_start_matches_spy_over_the_same_dates():
+    v = scorecard.since_start_vs_spy(EQ, [], SPY)
+    assert round(v["bot_pct"], 6) == 2.0
+    assert round(v["spy_pct"], 6) == 1.0
+    assert round(v["excess_pct"], 6) == 1.0
+    assert round(v["max_dd_pct"], 6) == 1.0          # 100k -> 99k
+    assert v["since"].isoformat() == EQ[0][0]
+    assert v["until"].isoformat() == EQ[-1][0]
+
+
+def test_fees_come_off_from_the_point_they_are_charged():
+    fees = [("2026-06-10T00:00:00+00:00", 1_000.0),
+            ("2026-07-01T00:00:00+00:00", 5_000.0)]   # after the window: ignored
+    v = scorecard.since_start_vs_spy(EQ, fees, SPY)
+    assert round(v["bot_pct"], 6) == 1.0             # 100k -> 101k after cost
+    # peak 100k, trough 99k - 1k = 98k
+    assert round(v["max_dd_pct"], 6) == 2.0
+
+
+def test_window_ends_at_spys_last_close_day():
+    bars = [_bar("2026-06-01T00:00:00+00:00", 600.0),
+            _bar("2026-06-15T00:00:00+00:00", 630.0)]
+    v = scorecard.since_start_vs_spy(EQ, [], bars)
+    assert v["until"].isoformat() == EQ[1][0]       # 06-30 equity is past SPY's end
+    assert round(v["bot_pct"], 6) == -1.0
+    assert round(v["spy_pct"], 6) == 5.0
+
+
+def test_missing_inputs_give_none_not_zero():
+    assert scorecard.since_start_vs_spy(EQ, [], []) is None
+    assert scorecard.since_start_vs_spy(EQ[:1], [], SPY) is None
+    late = [_bar("2026-06-20T00:00:00+00:00", 600.0),
+            _bar("2026-06-30T00:00:00+00:00", 606.0)]
+    assert scorecard.since_start_vs_spy(EQ, [], late) is None   # no close at start
+    gap = [_bar("2026-05-01T00:00:00+00:00", 600.0),
+           _bar("2026-06-30T00:00:00+00:00", 606.0)]
+    assert scorecard.since_start_vs_spy(EQ, [], gap) is None    # start close >4 days old
