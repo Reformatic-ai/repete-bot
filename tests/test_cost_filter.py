@@ -510,3 +510,60 @@ def test_the_page_says_swing_and_keeps_the_old_name_once(tmp_path, cfg):
     # The robot keeps its own name; identifiers and assets are unchanged.
     assert "Repete the trading robot" in page
     assert "__repete_after_swap" in page
+
+
+# ---------------------------------------------- against the S&P (2026-12-02)
+
+def test_benchmark_region_is_published_beside_net_pnl(tmp_path, cfg):
+    led = Ledger(cfg["memory"]["ledger_path"])
+    led.log_event("cycle_complete", json.dumps({"equity": 100_000.0}))
+    led.log_event("cycle_complete", json.dumps({"equity": 101_000.0}))
+    # Both points sit before a close that has happened: three days on, so the
+    # bar is never "still forming" whenever this test runs.
+    day = (datetime.now(timezone.utc) + timedelta(days=-3)).date()
+    bars = [{"ts": f"{day}T05:00:00+00:00", "close": 600.0},
+            {"ts": f"{day + timedelta(days=1)}T05:00:00+00:00", "close": 600.0}]
+    path = cfg["memory"]["ledger_path"]
+    lines = open(path).read().splitlines()
+    with open(path, "w") as f:
+        for n, line in enumerate(lines):
+            r = json.loads(line)
+            r["ts"] = f"{day}T15:0{n}:00+00:00"
+            f.write(json.dumps(r) + "\n")
+    out = dashboard.render(cfg, out_path=str(tmp_path / "d.html"),
+                           spy_bars=bars)
+    page = open(out).read()
+    region = json.load(open(tmp_path / dashboard.DATA_PATH))["regions"]["benchmark"]
+    root = re.match(r'<div class="benchmark"[^>]*>', region).group(0)
+    assert ('data-bot-return-pct="1.00" data-spy-return-pct="0.00" '
+            'data-excess-pct="1.00" data-max-drawdown-pct="0.00"') in root
+    assert 'data-basis="after_cost" data-role="benchmark"' in root
+    assert re.search(r'data-since="\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ"', root)
+    assert page.index("id=rgn-net_pnl") < page.index("id=rgn-benchmark") \
+        < page.index("id=rgn-handoff")
+
+
+def test_a_bar_still_forming_is_not_a_close():
+    import scorecard
+    now = datetime(2026, 12, 2, 14, 35, tzinfo=timezone.utc)    # 09:35 New York
+    eq = [("2026-12-01T20:45:00+00:00", 100.0), ("2026-12-02T14:35:00+00:00", 90.0)]
+    bars = [{"ts": "2026-12-01T05:00:00+00:00", "close": 600.0},
+            {"ts": "2026-12-02T05:00:00+00:00", "close": 660.0}]
+    assert scorecard.since_start_vs_spy(eq, [], bars, now=now) is None
+
+
+def test_no_spy_bars_means_no_benchmark_region(tmp_path, cfg):
+    _, feed, _ = _render(cfg, tmp_path)
+    assert feed["regions"]["benchmark"] == ""
+
+
+def test_benchmark_numbers_add_up_after_rounding():
+    from datetime import datetime as _d
+    v = {"bot_pct": 1.005, "spy_pct": 0.004, "excess_pct": 1.001,
+         "max_dd_pct": 0.5, "since": _d(2026, 7, 17, tzinfo=timezone.utc),
+         "until": _d(2026, 12, 1, tzinfo=timezone.utc)}
+    r = dashboard.benchmark_region(v)
+    bot = float(re.search(r'data-bot-return-pct="([^"]+)"', r).group(1))
+    spy = float(re.search(r'data-spy-return-pct="([^"]+)"', r).group(1))
+    exc = float(re.search(r'data-excess-pct="([^"]+)"', r).group(1))
+    assert round(bot - spy, 2) == exc
