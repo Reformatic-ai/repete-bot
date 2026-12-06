@@ -1,0 +1,113 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "repete/platform-port/job-result/1",
+  "title": "repete platform job: result",
+  "description": "Written by scripts/platform_job.py on every run, success or not.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "job_id", "bot", "status", "error", "mode", "dry_run",
+               "cycle", "started_at", "finished_at", "duration_s", "git_sha",
+               "cycle_completed", "decisions", "orders_placed", "orders_blocked",
+               "events", "benchmark", "dashboard_data_path", "peak_rss_mb"],
+  "properties": {
+    "schema_version": {"const": 1},
+    "job_id": {"type": ["string", "null"], "description": "null when the job itself could not be read."},
+    "bot": {"const": "repete"},
+    "status": {"enum": ["ok", "error"], "description": "ok: the cycle ran (it may still have stopped early; see cycle_completed). error: see error."},
+    "error": {"type": ["string", "null"]},
+    "mode": {"const": "paper"},
+    "dry_run": {"type": "boolean"},
+    "cycle": {"enum": ["close", "open", null]},
+    "started_at": {"type": "string", "format": "date-time"},
+    "finished_at": {"type": "string", "format": "date-time"},
+    "duration_s": {"type": "number", "minimum": 0},
+    "git_sha": {"type": ["string", "null"]},
+    "cycle_completed": {"type": "boolean", "description": "The cycle wrote its cycle_complete event. false on a preflight stop, a HALT in freeze mode, or a crash."},
+    "decisions": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["ts", "symbol", "action", "strategy", "executed", "verdict", "rail", "qty", "detail"],
+        "properties": {
+          "ts": {"type": "string"},
+          "symbol": {"type": ["string", "null"]},
+          "action": {"type": ["string", "null"]},
+          "strategy": {"type": ["string", "null"]},
+          "executed": {"type": "boolean"},
+          "verdict": {"type": ["string", "null"], "description": "The model judge's approve / downsize / veto, when it judged."},
+          "rail": {"type": ["string", "null"], "description": "The risk rail that refused the trade, if one did."},
+          "qty": {"type": ["number", "null"]},
+          "detail": {"type": "string"}
+        }
+      }
+    },
+    "orders_placed": {
+      "type": "array",
+      "description": "Paper orders sent to Alpaca. Always empty in a dry run.",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["symbol", "action", "qty", "order_id", "status"],
+        "properties": {
+          "symbol": {"type": ["string", "null"]},
+          "action": {"type": ["string", "null"]},
+          "qty": {"type": ["number", "null"]},
+          "order_id": {"type": ["string", "null"]},
+          "status": {"type": ["string", "null"]}
+        }
+      }
+    },
+    "orders_blocked": {
+      "type": "array",
+      "description": "Dry run only: each order call that was refused, with its arguments.",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["call", "args", "kwargs"],
+        "properties": {
+          "call": {"type": "string"},
+          "args": {"type": "array"},
+          "kwargs": {"type": "object"}
+        }
+      }
+    },
+    "events": {
+      "type": "array",
+      "description": "Ledger events this run wrote (cycle_complete, preflight_failure, degradation, ...).",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["ts", "event", "detail"],
+        "properties": {
+          "ts": {"type": "string"},
+          "event": {"type": ["string", "null"]},
+          "detail": {"type": "string"}
+        }
+      }
+    },
+    "benchmark": {
+      "description": "Since start against holding SPY over the same dates, after trading costs (RW-110). null until there is enough history.",
+      "oneOf": [
+        {"type": "null"},
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["bot_return_pct", "spy_return_pct", "excess_pct", "max_drawdown_pct", "since", "until", "basis", "currency"],
+          "properties": {
+            "bot_return_pct": {"type": "number"},
+            "spy_return_pct": {"type": "number"},
+            "excess_pct": {"type": "number"},
+            "max_drawdown_pct": {"type": "number"},
+            "since": {"type": ["string", "null"]},
+            "until": {"type": ["string", "null"]},
+            "basis": {"type": ["string", "null"]},
+            "currency": {"type": ["string", "null"]}
+          }
+        }
+      ]
+    },
+    "dashboard_data_path": {"type": ["string", "null"], "description": "The dashboard_data.json this run wrote. null in a dry run (its copy is thrown away)."},
+    "peak_rss_mb": {"type": ["number", "null"]}
+  }
+}

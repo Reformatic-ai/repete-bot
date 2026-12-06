@@ -1,0 +1,18 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "repete/platform-port/job-input/1",
+  "title": "repete platform job: input",
+  "description": "One paper trading cycle of repete (Swing). Checked by hand in scripts/platform_job.py (check_job); tests/test_platform_job.py keeps the two in step.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "job_id"],
+  "properties": {
+    "schema_version": {"const": 1},
+    "job_id": {"type": "string", "minLength": 1, "maxLength": 200,
+               "description": "The platform's id for this job, echoed in the result."},
+    "cycle": {"enum": ["close", "open"], "default": "close",
+              "description": "close: the 15:45 ET cycle on today's near-final bar. open: the 09:35 ET cycle on the last completed bar."},
+    "dry_run": {"type": "boolean", "default": false,
+                "description": "true: place no orders and keep no state. The --dry-run flag forces it on."}
+  }
+}
