@@ -6,3 +6,6 @@
 pytest==9.1.1
 ruff==0.16.0
 mypy==2.3.0
+# tests/test_platform_job.py validates the platform job's input and result
+# against docs/platform-port/*.schema.json. Dev only: the image never needs it.
+jsonschema==4.25.1

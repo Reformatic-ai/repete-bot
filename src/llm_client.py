@@ -211,7 +211,7 @@ def probe(cfg: dict, timeout: float = 3.0) -> str | None:
         try:
             import urllib.request
             url = f"{base_url(cfg).rstrip('/')}/models"
-            req = urllib.request.Request(url, method="GET")
+            req = urllib.request.Request(url, method="GET", headers=_auth_headers())
             with urllib.request.urlopen(req, timeout=timeout) as r:
                 if r.status != 200:
                     return f"judge endpoint returned HTTP {r.status}"
@@ -309,7 +309,7 @@ class _OpenAICompatMessages:
         body = _json.dumps(payload).encode()
         req = urllib.request.Request(
             f"{self._base}/chat/completions", data=body,
-            headers={"Content-Type": "application/json"})
+            headers={"Content-Type": "application/json", **_auth_headers()})
         try:
             with urllib.request.urlopen(req, timeout=self._timeout) as r:
                 return _Message(_json.loads(r.read()))
@@ -331,9 +331,18 @@ class _OpenAICompatClient:
         self.messages = _OpenAICompatMessages(base_url, timeout, extra_body)
 
 
+def _auth_headers() -> dict:
+    """A gateway in front of the local model (LiteLLM on the platform) wants a key."""
+    key = os.environ.get("REPETE_LLM_API_KEY")
+    return {"Authorization": f"Bearer {key}"} if key else {}
+
+
 def base_url(cfg: dict) -> str:
-    """Where the self-hosted server lives. Required for a keyless provider."""
-    url = (cfg.get("llm") or {}).get("base_url")
+    """Where the self-hosted server lives. Required for a keyless provider.
+
+    REPETE_LLM_BASE_URL wins over config so the platform copy can point the judge
+    at LiteLLM without a config edit (which the drift guard would flag)."""
+    url = os.environ.get("REPETE_LLM_BASE_URL") or (cfg.get("llm") or {}).get("base_url")
     if not url:
         raise RuntimeError(
             "llm.provider is keyless but llm.base_url is unset — a local "
@@ -452,7 +461,7 @@ def complete_detailed(cfg: dict, system: str, user: str, max_tokens: int,
     to make it silently. `meta["fell_back"]` is how the ledger sees it happen.
     """
     client = _create(cfg)
-    primary = model or cfg["llm"]["model"]
+    primary = model or os.environ.get("REPETE_LLM_MODEL") or cfg["llm"]["model"]
     try:
         msg = client.messages.create(
             model=primary, max_tokens=max_tokens, system=system,
