@@ -8,7 +8,8 @@
   "required": ["schema_version", "job_id", "bot", "status", "error", "mode", "dry_run",
                "cycle", "started_at", "finished_at", "duration_s", "git_sha",
                "cycle_completed", "decisions", "orders_placed", "orders_blocked",
-               "events", "benchmark", "dashboard_data_path", "peak_rss_mb"],
+               "events", "benchmark", "dashboard_data_path", "peak_rss_mb",
+               "halted"],
   "properties": {
     "schema_version": {"const": 1},
     "job_id": {"type": ["string", "null"], "description": "null when the job itself could not be read."},
@@ -108,6 +109,7 @@
       ]
     },
     "dashboard_data_path": {"type": ["string", "null"], "description": "The dashboard_data.json this run wrote. null in a dry run (its copy is thrown away)."},
-    "peak_rss_mb": {"type": ["number", "null"]}
+    "peak_rss_mb": {"type": ["number", "null"]},
+    "halted": {"type": ["boolean", "null"], "description": "Is the kill switch (HALT) engaged after this run? null when the cycle did not start (bad job or missing keys). The job keeps a halt in memory/HALT between runs; delete that file to clear it."}
   }
 }

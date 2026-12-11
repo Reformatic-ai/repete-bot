@@ -37,6 +37,11 @@ WRITE_METHODS = ("market_order", "bracket_market_order", "cancel_open_orders",
                  "replace_stop", "flatten_all")
 # What a cycle reads or writes relative to its working directory.
 STATE = ("config.yaml", "memory", "knowledge", "HALT")
+# The kill switch writes HALT into the working directory (risk.HALT_FILE, on
+# purpose: see risk.check_halt). On the platform only memory/ outlives a run, so
+# a run-once container would lose a halt and the next job would trade again. The
+# job keeps a copy here between runs. Clearing the halt = deleting this file.
+KEPT_HALT = os.path.join("memory", "HALT")
 
 
 class DryRunBlocked(RuntimeError):
@@ -149,6 +154,22 @@ def collect(res: dict, records: list[dict], since: str) -> None:
     res["cycle_completed"] = any(e["event"] == "cycle_complete" for e in res["events"])
 
 
+def restore_halt(halt_file: str = "HALT") -> None:
+    """Put the kept halt back before the cycle. Never deletes a halt: if one is
+    already in place it stays, because a halt that is there is the safe side."""
+    if os.path.exists(KEPT_HALT) and not os.path.exists(halt_file):
+        shutil.copy2(KEPT_HALT, halt_file)
+
+
+def keep_halt(halt_file: str = "HALT") -> None:
+    """After the cycle, copy any halt (with its flatten marks) into memory/.
+    Never deletes the kept copy: only a person clears a halt."""
+    if os.path.exists(halt_file):
+        tmp = KEPT_HALT + ".tmp"
+        shutil.copy2(halt_file, tmp)
+        os.replace(tmp, KEPT_HALT)
+
+
 def run(job: dict, res: dict) -> int:
     # A port is paper, always: live needs this AND config `mode: live` (src/broker.py).
     os.environ["LIVE_TRADING_CONFIRMED"] = "NO"
@@ -158,9 +179,10 @@ def run(job: dict, res: dict) -> int:
     import broker
     import dashboard
     import main
+    import risk
     from ledger import Ledger
 
-    home, tmp, undo = os.getcwd(), None, None
+    home, tmp, undo, code = os.getcwd(), None, None, 1
     try:
         if res["dry_run"]:
             tmp = tempfile.mkdtemp(prefix="repete-dry-")
@@ -171,6 +193,8 @@ def run(job: dict, res: dict) -> int:
                     shutil.copy2(name, tmp)
             os.chdir(tmp)
             undo = block_orders(broker.Broker, res["orders_blocked"])
+        # Before the cycle, so a halt from an earlier run stops this one.
+        restore_halt(risk.HALT_FILE)
         main.configure_logging()
         since = datetime.now(timezone.utc).isoformat()
         with contextlib.redirect_stdout(sys.stderr):
@@ -187,16 +211,25 @@ def run(job: dict, res: dict) -> int:
         if not res["dry_run"]:
             res["dashboard_data_path"] = data_path
         res["status"] = "ok"
-        return 0
+        code = 0
     except (Exception, SystemExit) as e:  # SystemExit: broker.py's own key check
         res["error"] = f"cycle failed: {type(e).__name__}: {e}"[:500]
-        return 1
     finally:
+        # Also after a crash: a kill switch that fired before the crash must hold.
+        if not res["dry_run"]:
+            try:
+                keep_halt(risk.HALT_FILE)
+            except OSError as e:
+                res["status"], code = "error", 1
+                res["error"] = ((res["error"] or "") +
+                                f" Could not keep the HALT file in memory/: {e}").strip()[:500]
+        res["halted"] = os.path.exists(risk.HALT_FILE)
         if undo:
             undo()
         os.chdir(home)
         if tmp:
             shutil.rmtree(tmp, ignore_errors=True)
+    return code
 
 
 def main(argv=None) -> int:
@@ -227,7 +260,7 @@ def main(argv=None) -> int:
         "git_sha": os.environ.get("REPETE_GIT_SHA") or None,
         "cycle_completed": False, "decisions": [], "orders_placed": [],
         "orders_blocked": [], "events": [], "benchmark": None,
-        "dashboard_data_path": None, "peak_rss_mb": None,
+        "dashboard_data_path": None, "peak_rss_mb": None, "halted": None,
     }
     missing = [n for n in SECRETS if not os.environ.get(n)]
     if errs:

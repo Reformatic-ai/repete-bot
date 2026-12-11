@@ -85,7 +85,8 @@ day, so it runs fine without them.
   on purpose), `knowledge/` (the judge's principles and calibration).
 - **State kept between runs:** everything in `/app/memory`: the ledger
   (`ledger.jsonl`), the judge's track record, lessons, the news memory, the
-  daily trade count and the equity peak. Mount it on a volume that lives as
+  daily trade count, the equity peak and, when the kill switch has fired,
+  `HALT` (see Safety). Mount it on a volume that lives as
   long as the copy does. A new copy starts with it **empty**. The live bot's
   grew to about 50 MB in four and a half months.
 
@@ -106,7 +107,7 @@ day, so it runs fine without them.
 - **The result JSON** (`job-result.schema.json`): status, every decision this
   cycle made (symbol, action, the judge's verdict, which rail refused it),
   orders placed, orders refused in a dry run, ledger events (`cycle_complete`,
-  `preflight_failure`, ...), the benchmark, timing and peak memory.
+  `preflight_failure`, ...), the benchmark, timing, peak memory and `halted`.
 
 ## Every host it calls
 
@@ -188,3 +189,10 @@ Not used by the copy, leave unset: `ANTHROPIC_API_KEY`, `X_API_KEY`,
   bars) still go to Alpaca, so a dry run needs the keys too.
 - The risk rails and the daily-loss kill switch work exactly as in the live
   bot. To stop the copy, stop sending it jobs.
+- **The kill switch survives between jobs.** The bot writes its `HALT` file in
+  the working directory (`/app/HALT`), which a run-once container loses. So the
+  job puts `memory/HALT` back before each cycle and copies any halt into
+  `memory/HALT` after it, also after a crash. The result's `halted` says if a
+  halt is on. The job never deletes a halt. **To clear a halt, a person deletes
+  `memory/HALT` on the volume** (and `/app/HALT` too, if the platform ever
+  reuses a container). A dry run reads a kept halt but writes nothing back.

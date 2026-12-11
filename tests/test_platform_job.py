@@ -186,6 +186,87 @@ def test_the_same_job_without_dry_run_does_place_the_order(job_env, tmp_path):
     assert _valid(res, RESULT)
 
 
+# ---- the kill switch survives a run-once container (Jira RW-115, slice A2) ----
+#
+# risk.HALT_FILE sits in the working directory, and on the platform only memory/
+# outlives a run. Without the kept copy, a halt the daily-loss kill switch wrote
+# in one job would be gone in the next container, and the next job would trade.
+
+FREEZE = "2026-12-11 test halt\nmode: freeze\n"
+
+
+def test_a_halt_kept_in_memory_stops_the_next_run(job_env, tmp_path):
+    (tmp_path / "memory" / "HALT").write_text(FREEZE)
+    code, res, fake = job_env()
+    assert code == 0 and res["halted"] is True
+    assert all(b.submitted == [] and b.bracket_calls == [] for b in fake.instances), \
+        "a kept halt did not stop the cycle"
+    assert res["orders_placed"] == []
+    assert (tmp_path / "HALT").read_text() == FREEZE
+    assert _valid(res, RESULT)
+
+
+def test_a_halt_engaged_during_a_run_is_kept_for_the_next_container(job_env, tmp_path, monkeypatch):
+    import risk
+    real = main.run_cycle
+
+    def cycle_then_kill_switch(**kw):
+        real(**kw)
+        risk.engage_halt("test: daily loss limit")
+    monkeypatch.setattr(main, "run_cycle", cycle_then_kill_switch)
+    code, res, fake = job_env()
+    assert code == 0 and res["halted"] is True
+    assert len(res["orders_placed"]) == 1  # the control: this cycle did trade
+    built = len(fake.instances)
+    kept = (tmp_path / "memory" / "HALT").read_text()
+    assert kept == (tmp_path / "HALT").read_text() and "mode: freeze" in kept
+
+    # A fresh container: only memory/ is left. The next job must not trade.
+    os.remove(tmp_path / "HALT")
+    monkeypatch.setattr(main, "run_cycle", real)
+    code, res, fake = job_env(job={"schema_version": 1, "job_id": "t-2"})
+    assert code == 0 and res["halted"] is True
+    assert all(b.submitted == [] and b.bracket_calls == [] for b in fake.instances[built:])
+    assert res["orders_placed"] == []
+
+
+def test_a_halt_is_kept_even_when_the_cycle_crashes(job_env, tmp_path, monkeypatch):
+    import risk
+
+    def halt_then_crash(**kw):
+        risk.engage_halt("test: kill switch, then a crash")
+        raise RuntimeError("boom")
+    monkeypatch.setattr(main, "run_cycle", halt_then_crash)
+    code, res, _ = job_env()
+    assert code == 1 and res["halted"] is True
+    assert (tmp_path / "memory" / "HALT").exists()
+    assert _valid(res, RESULT)
+
+
+def test_the_job_never_deletes_a_halt(job_env, tmp_path):
+    """A halt already in the working directory stays, and is kept, even when
+    memory/ has none: a halt that is there is the safe side."""
+    (tmp_path / "HALT").write_text(FREEZE)
+    code, res, fake = job_env()
+    assert code == 0 and res["halted"] is True
+    assert (tmp_path / "HALT").read_text() == FREEZE
+    assert (tmp_path / "memory" / "HALT").read_text() == FREEZE
+    assert res["orders_placed"] == []
+
+
+def test_a_dry_run_honours_a_kept_halt_and_writes_nothing_back(job_env, tmp_path):
+    (tmp_path / "memory" / "HALT").write_text(FREEZE)
+    code, res, _ = job_env("--dry-run")
+    assert code == 0 and res["halted"] is True and res["orders_blocked"] == []
+    assert not (tmp_path / "HALT").exists()
+    assert sorted(os.listdir(tmp_path / "memory")) == ["HALT"]
+
+
+def test_no_halt_reads_false(job_env):
+    code, res, _ = job_env("--dry-run")
+    assert code == 0 and res["halted"] is False
+
+
 def test_the_trading_client_lets_reads_through_and_refuses_writes(monkeypatch):
     """The backstop under Broker's own methods: on the real Broker class, only
     get_* reaches Alpaca's trading client."""
