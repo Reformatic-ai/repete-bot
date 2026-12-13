@@ -96,7 +96,7 @@ def platform(tmp_path, monkeypatch, cfg):
                  "REPETE_STATE_DIR": state, "REPETE_WORK_ROOT": work, "REPETE_APP_DIR": app,
                  # Set here so monkeypatch puts them back after the adapter changes them.
                  "REPETE_LLM_BASE_URL": "http://unused/v1", "REPETE_LLM_MODEL": "unused",
-                 "REPETE_LLM_API_KEY": "test-not-for-the-gateway"}.items():
+                 "REPETE_LLM_API_KEY": "test-gw-key"}.items():
         monkeypatch.setenv(k, str(v))
     monkeypatch.delenv("REPETE_EGRESS_URL", raising=False)
     monkeypatch.setattr(main, "configure_logging", lambda: None)  # keep pytest's handlers
