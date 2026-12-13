@@ -1,0 +1,71 @@
+{
+  "description": "Hosts the swing-paper copy may call from the platform's trusted job class. tests/test_platform_entry.py checks every news feed in config.yaml is listed.",
+  "allow": [
+    {
+      "host": "paper-api.alpaca.markets",
+      "why": "Alpaca paper trading: account, positions, orders"
+    },
+    {
+      "host": "data.alpaca.markets",
+      "why": "Alpaca market data: daily bars and the news API"
+    },
+    {
+      "host": "feeds.content.dowjones.io",
+      "why": "WSJ and MarketWatch RSS headlines"
+    },
+    {
+      "host": "www.cnbc.com",
+      "why": "CNBC RSS headlines"
+    },
+    {
+      "host": "feeds.bloomberg.com",
+      "why": "Bloomberg RSS headlines"
+    },
+    {
+      "host": "www.bloomberg.com",
+      "why": "Bloomberg RSS redirect target"
+    },
+    {
+      "host": "www.ft.com",
+      "why": "Financial Times RSS headlines"
+    },
+    {
+      "host": "www.federalreserve.gov",
+      "why": "Federal Reserve press release RSS"
+    },
+    {
+      "host": "query1.finance.yahoo.com",
+      "why": "Earnings dates and data checks (yfinance), trading days only"
+    },
+    {
+      "host": "query2.finance.yahoo.com",
+      "why": "yfinance second host"
+    },
+    {
+      "host": "fc.yahoo.com",
+      "why": "yfinance cookie host"
+    }
+  ],
+  "not_for_the_copy": [
+    {
+      "host": "api.alpaca.markets",
+      "why": "The LIVE trading host. The copy is paper only, so it must never reach it."
+    },
+    {
+      "host": "vllm-qwen38",
+      "why": "The Bizon's own model server. On the platform the model goes through llm-egress instead."
+    },
+    {
+      "host": "ntfy.sh",
+      "why": "Phone alerts of the live bot. Off for the copy unless Connor asks for them."
+    },
+    {
+      "host": "hc-ping.com",
+      "why": "Heartbeat of the live bot. Off for the copy."
+    },
+    {
+      "host": "connorshibley.github.io",
+      "why": "The public dashboard site. The copy does not publish."
+    }
+  ]
+}
