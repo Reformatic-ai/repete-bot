@@ -232,6 +232,30 @@ def run(job: dict, res: dict) -> int:
     return code
 
 
+def new_result(job: dict | None, force_dry_run: bool, started: datetime) -> dict:
+    """An empty result for `job` (None: a job that failed its check).
+    scripts/platform_entry.py builds its result the same way."""
+    return {
+        "schema_version": SCHEMA_VERSION,
+        "job_id": job.get("job_id") if job else None,
+        "bot": "repete", "status": "error", "error": None, "mode": "paper",
+        "dry_run": bool(force_dry_run or (job and job.get("dry_run", False))),
+        "cycle": job.get("cycle", "close") if job else None,
+        "started_at": started.isoformat(), "finished_at": None, "duration_s": None,
+        "git_sha": os.environ.get("REPETE_GIT_SHA") or None,
+        "cycle_completed": False, "decisions": [], "orders_placed": [],
+        "orders_blocked": [], "events": [], "benchmark": None,
+        "dashboard_data_path": None, "peak_rss_mb": None, "halted": None,
+    }
+
+
+def finish(res: dict, t0: float) -> None:
+    """Stamp the end time, duration and peak memory on a result."""
+    res["finished_at"] = datetime.now(timezone.utc).isoformat()
+    res["duration_s"] = round(time.monotonic() - t0, 1)
+    res["peak_rss_mb"] = round(resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / 1024, 1)  # KB on Linux
+
+
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description="Run one repete paper cycle as a platform job.")
     ap.add_argument("job", nargs="?", default="-", help="job JSON file, or - for stdin")
@@ -250,18 +274,7 @@ def main(argv=None) -> int:
     except (OSError, ValueError) as e:
         job, errs = {}, [f"cannot read the job: {e}"]
     ok_job = isinstance(job, dict) and not errs
-    res = {
-        "schema_version": SCHEMA_VERSION,
-        "job_id": job.get("job_id") if ok_job else None,
-        "bot": "repete", "status": "error", "error": None, "mode": "paper",
-        "dry_run": bool(args.dry_run or (ok_job and job.get("dry_run", False))),
-        "cycle": job.get("cycle", "close") if ok_job else None,
-        "started_at": started.isoformat(), "finished_at": None, "duration_s": None,
-        "git_sha": os.environ.get("REPETE_GIT_SHA") or None,
-        "cycle_completed": False, "decisions": [], "orders_placed": [],
-        "orders_blocked": [], "events": [], "benchmark": None,
-        "dashboard_data_path": None, "peak_rss_mb": None, "halted": None,
-    }
+    res = new_result(job if ok_job else None, args.dry_run, started)
     missing = [n for n in SECRETS if not os.environ.get(n)]
     if errs:
         code, res["error"] = 2, "bad job: " + "; ".join(errs)
@@ -270,9 +283,7 @@ def main(argv=None) -> int:
                                  f"the Alpaca PAPER account's key pair as environment variables.")
     else:
         code = run(job, res)
-    res["finished_at"] = datetime.now(timezone.utc).isoformat()
-    res["duration_s"] = round(time.monotonic() - t0, 1)
-    res["peak_rss_mb"] = round(resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / 1024, 1)  # KB on Linux
+    finish(res, t0)
     out = json.dumps(res, indent=2) + "\n"
     if args.out == "-":
         sys.stdout.write(out)

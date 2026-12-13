@@ -1,0 +1,26 @@
+{
+  "swing-paper-open": {
+    "agent": "swing-paper",
+    "tenant": "reformatic",
+    "mode": "paper-cycle",
+    "tier": "local-fast",
+    "cron": "35 9 * * 1-5",
+    "timezone": "America/New_York",
+    "input": {
+      "cycle": "open"
+    },
+    "enabled": false
+  },
+  "swing-paper-close": {
+    "agent": "swing-paper",
+    "tenant": "reformatic",
+    "mode": "paper-cycle",
+    "tier": "local-fast",
+    "cron": "45 15 * * 1-5",
+    "timezone": "America/New_York",
+    "input": {
+      "cycle": "close"
+    },
+    "enabled": false
+  }
+}

@@ -196,3 +196,76 @@ Not used by the copy, leave unset: `ANTHROPIC_API_KEY`, `X_API_KEY`,
   halt is on. The job never deletes a halt. **To clear a halt, a person deletes
   `memory/HALT` on the volume** (and `/app/HALT` too, if the platform ever
   reuses a container). A dry run reads a kept halt but writes nothing back.
+
+## On the agent platform (Oleg's job contract)
+
+`scripts/platform_entry.py` runs the same cycle under the platform's own job
+contract (Reformatic-ai/reformatic-platform, `packages/protocol`). The files
+for the platform are in `platform/`:
+
+| File | What it is | Checked against |
+| --- | --- | --- |
+| `scripts/platform_entry.py` | Reads `/job/job.json`, runs one cycle, writes `/job/out/result.json` | `JobSpec`, `JobResult`, exit codes |
+| `platform/manifest.json` | Agent `swing-paper`, modes `dry-run` (default) and `paper-cycle` | `AgentManifest` (format 1) |
+| `platform/schedules.json` | Two runs each trading day, 09:35 and 15:45 New York, **off** | `ScheduleConfig` as in draft PR #58 (RP-88), which adds `tenant` and `mode` |
+| `platform/egress-hosts.json` | Hosts the copy may call, and hosts it must not | A test: every news feed in `config.yaml` is on the list |
+
+All four were checked with the platform's real Zod schemas (copied from
+its `main` and the RP-88 branch, compiled locally). Nothing went into
+Oleg's repository.
+
+How the adapter works:
+
+- `dry-run` is the default. It places no orders and keeps no state. It may be
+  retried (2 attempts).
+- `paper-cycle` places paper orders and keeps its ledger and its kill switch in
+  the state folder (`/state`, override `REPETE_STATE_DIR`). It runs **once**:
+  the manifest gives it 1 attempt, and the adapter refuses attempt 2 or more
+  with `order_job_not_retried`.
+- The root file system is read-only, so the cycle runs in a working folder
+  under `/tmp` (override `REPETE_WORK_ROOT`), which is deleted after the job.
+  `memory/` there is a link to the state folder.
+- The model is the platform's gateway (`http://llm-egress:8080/v1`), with the
+  job's tier as the model name and no key.
+- The adapter stops itself 10 s before `timeoutSeconds` (exit 124). The halt
+  is kept also then.
+- The dashboard data comes back as the artifact `dashboard_data.json`.
+- Exit codes: 0 result written, 2 bad job, 3 a precondition is missing (broker
+  keys, state folder), 124 deadline.
+
+### Open questions for Oleg
+
+The platform today cannot run `paper-cycle`. These are the gaps:
+
+1. **Secrets.** The worker passes no environment to a job. The copy needs its
+   own `ALPACA_API_KEY` and `ALPACA_SECRET_KEY` (paper). This needs the
+   trusted job class.
+2. **The model gateway refuses one field.** llm-egress takes a strict body and
+   refuses `chat_template_kwargs`. The judge sends it to turn the model's
+   hidden reasoning off: without it, a judge call took 47 s, more than its
+   30 s limit, and every entry would be refused. Fix: allow the field, or make
+   the tier's LiteLLM model turn reasoning off. A test pins this gap.
+3. **Network.** A job reaches only llm-egress. The copy needs the hosts in
+   `platform/egress-hosts.json` (Alpaca paper and data, news feeds, Yahoo).
+4. **State.** A job has no lasting volume. `paper-cycle` needs one at `/state`.
+5. **Level.** `paper-cycle` places orders itself, on a paper account. The
+   platform's rule is that only the applier writes, after approval (L4). The
+   manifest says L1 for now. Oleg decides if a paper broker write is allowed in
+   a trusted job, or if orders must go through the applier.
+6. **Language.** Agents are TypeScript on the agent SDK (decision 0008). This
+   is a Python image. RW-119 asks for an exception.
+7. **Tenant.** The schedules use the tenant slug `reformatic` as a
+   placeholder. Oleg gives the real one.
+8. **Budget.** The manifest asks for 200,000 tokens and 40 requests per job.
+   That is from the config, not measured on the platform.
+
+### Draft message to Oleg (NOT sent; Connor sends it, or says to)
+
+> Oleg, the Swing bot's port pack is ready for you to look at: draft PRs #174
+> and the one stacked on it in repete-bot. It has a manifest, two schedules
+> (off), a host list and an entry point for your job contract, all checked with
+> your Zod schemas. It runs as a dry run today. For paper orders it needs the
+> trusted job class: broker secrets, a host list, a state volume, and
+> `chat_template_kwargs` through llm-egress. The open questions are in
+> docs/platform-port.md. Nothing is in your repo; I wait for your yes on where
+> it goes.
